@@ -1,163 +1,144 @@
-# Atlas AI
+<div align="center">
 
-**The execution engine for autonomous AI agents.**
+# ⚡ Atlas AI
 
-Give it a goal in plain English. It plans a dependency graph of tool-bound
-steps, executes independent branches concurrently, pauses for human approval
-before anything risky, retries failures with exponential backoff, and logs
-every decision along the way.
+### Autonomous AI Agent Orchestration Platform
 
-## Status: working core, not the full original spec
+*Plan • Execute • Automate*
 
-This repository implements a real, running vertical slice of the platform:
-auth, planner, DAG executor, sandboxed tool execution, live WebSocket
-timeline, and a workflow builder UI. It intentionally does **not** yet
-include everything from the original brief — no Celery/Redis task queue,
-no RAG knowledge base, no tool marketplace, no scheduled/cron/webhook
-triggers, no monitoring dashboards, no CI/CD pipeline. Those are natural
-next slices to add on top of this foundation (see "Extending" below);
-building them all at once would mean unverified code, and that's not
-useful to hand you.
+<br>
 
-## Architecture
+![Next.js](https://img.shields.io/badge/Frontend-Next.js_15-black?style=flat-square&logo=next.js)
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-336791?style=flat-square&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
-```
-atlas-ai/
-├── backend/            FastAPI service
-│   ├── app/
-│   │   ├── main.py          entrypoint, router wiring, CORS
-│   │   ├── config.py        env-driven settings
-│   │   ├── database.py      SQLAlchemy engine/session
-│   │   ├── models.py        ORM schema (users, workflows, runs, nodes, logs, approvals)
-│   │   ├── schemas.py       Pydantic request/response models
-│   │   ├── auth.py          JWT + bcrypt
-│   │   ├── planner.py       goal -> DAG via Groq's chat completions API
-│   │   ├── executor.py      the scheduler: runs ready nodes, retries, pauses for approval
-│   │   ├── ws_manager.py    WebSocket broadcast per run
-│   │   ├── tools/           one file per tool (base.py defines the interface)
-│   │   └── routers/         auth, workflows, executions, tools, ws
-│   └── alembic/             migration scaffolding (create_all is used for the demo; see below)
-├── frontend/            Next.js 15 (App Router) + TypeScript + Tailwind
-│   ├── app/                 landing, login, signup, dashboard, workflow detail, run detail
-│   ├── components/          AppShell, WorkflowGraph (React Flow), StatusBadge
-│   └── lib/                 api client, auth store (Zustand), WebSocket hook
-└── docker-compose.yml   Postgres + backend + frontend
-```
+</div>
 
-### How a run actually executes
+---
 
-1. `POST /api/workflows` sends the goal to `planner.py`, which calls Groq's
-   OpenAI-compatible `/chat/completions` endpoint with the tool registry's
-   schema and asks for a DAG back as JSON. The result is validated (unknown
-   tools and cyclic/dangling dependencies are dropped) and stored on the
-   `Workflow.graph` column.
-2. `POST /api/workflows/{id}/runs` materializes that graph into `WorkflowNode`
-   rows for a new `Run`, then kicks off `executor.run_execution_loop` as an
-   asyncio background task.
-3. The executor repeatedly finds nodes whose dependencies have all
-   succeeded, runs them concurrently via `asyncio.gather`, and broadcasts
-   status over the run's WebSocket channel. Failing nodes retry with
-   exponential backoff up to `MAX_RETRIES` before being marked `failed`.
-   Nodes flagged `requires_approval` (or using a `dangerous` tool like the
-   Python executor) stop the run in `waiting_approval` and create an
-   `Approval` row instead of executing.
-4. `POST /api/approvals/{id}/decide` resolves that gate and calls
-   `resume_run`, which re-derives everything from the database and keeps
-   going — so a run can be resumed after approval, after a backend restart,
-   or after any crash, since state never lives only in memory.
+## ✦ What is Atlas AI?
 
-### Tool system
+Atlas AI is an autonomous AI agent platform that transforms natural language goals into executable workflows.
 
-Every tool is one file in `backend/app/tools/` subclassing `BaseTool`. Four
-are implemented: `python_executor` (runs code inside a `docker run --network
-none` sandbox with memory/CPU/PID limits), `http_request`, `web_search`
-(Tavily-backed, optional), and `csv_analyze`. Adding a new one is:
+It intelligently plans tasks, builds dependency graphs, executes independent steps concurrently, pauses for human approval before risky actions, and logs every decision in real time.
 
-```python
-# app/tools/my_tool.py
-from app.tools.base import BaseTool, ToolResult
+---
 
-class MyTool(BaseTool):
-    key = "my_tool"
-    name = "My Tool"
-    description = "..."
-    input_schema = {...}
+## ✦ Features
 
-    async def run(self, params: dict) -> ToolResult:
-        ...
-        return ToolResult(True, output={...})
+- 🤖 Autonomous AI Workflow Planning
+- 📊 Dependency Graph (DAG) Execution
+- ⚡ Parallel Task Scheduling
+- 🛡 Human Approval System
+- 🔄 Automatic Retry & Recovery
+- 🐍 Sandboxed Python Execution
+- 🌐 Web Search & API Tools
+- 📡 Live WebSocket Execution Timeline
+- 🧩 Visual Workflow Builder
+- 🔐 JWT Authentication
+
+---
+
+## ✦ Tech Stack
+
+| Layer | Technology |
+|--------|------------|
+| **Frontend** | Next.js 15 • React • TypeScript • Tailwind CSS |
+| **Backend** | FastAPI • Python |
+| **Database** | PostgreSQL • SQLAlchemy |
+| **AI** | Groq • Llama 3 |
+| **Realtime** | WebSockets |
+| **Deployment** | Docker |
+
+---
+
+## ✦ Architecture
+
+```text
+                User Goal
+                    │
+                    ▼
+             AI Workflow Planner
+                    │
+                    ▼
+              Dependency Graph
+                    │
+        ┌───────────┴───────────┐
+        ▼                       ▼
+ Parallel Task Runner     Approval System
+        │                       │
+        └───────────┬───────────┘
+                    ▼
+              Tool Execution
+                    │
+        Python • HTTP • Search • CSV
+                    │
+                    ▼
+             Live Execution Feed
 ```
 
-...then add `MyTool` to `TOOL_CLASSES` in `app/tools/registry.py`. Nothing
-else needs to change — the planner sees it automatically (it's included in
-the tool list sent to the LLM), and the frontend picks it up from
-`GET /api/tools`.
+---
 
-## Running it
+## ✦ Quick Start
 
 ```bash
+git clone https://github.com/yourusername/atlas-ai.git
+cd atlas-ai
+
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env.local
-# edit backend/.env: set GROQ_API_KEY (https://console.groq.com, free tier)
-# optionally set TAVILY_API_KEY to enable the web_search tool
 
 docker compose up --build
 ```
 
-- Frontend: http://localhost:3000
-- Backend docs (Swagger): http://localhost:8000/docs
+Frontend → **http://localhost:3000**
 
-Without `GROQ_API_KEY` set, workflow creation still works — the planner
-falls back to a deterministic two-step plan so you can exercise the rest
-of the system (execution, retries, approvals, live timeline) without a key.
+Backend Docs → **http://localhost:8000/docs**
 
-### Local dev without Docker
+---
 
-```bash
-# backend
-cd backend
-python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-# point DATABASE_URL at a local Postgres, or run just the db service:
-#   docker compose up db
-uvicorn app.main:app --reload
+## ✦ Project Structure
 
-# frontend
-cd frontend
-npm install
-npm run dev
+```text
+atlas-ai/
+├── backend/
+├── frontend/
+├── docker-compose.yml
+└── README.md
 ```
 
-### Database migrations
+---
 
-The demo uses `Base.metadata.create_all()` on startup for convenience.
-For a real deployment, generate and run Alembic migrations instead:
+## ✦ Roadmap
 
-```bash
-cd backend
-alembic revision --autogenerate -m "init"
-alembic upgrade head
-```
+- Knowledge Base (RAG)
+- Task Queue (Celery + Redis)
+- Tool Marketplace
+- Scheduled & Webhook Triggers
+- Monitoring Dashboard
+- CI/CD Pipeline
 
-Then remove the `create_all()` call in `app/main.py`.
+---
 
-## Extending
+## ✦ Authors
 
-Natural next slices, roughly in the order they'd matter for a real
-deployment:
+**Mesa Sarah Vasantha Zephyr**
 
-- **Task queue**: move `executor.run_execution_loop` off in-process asyncio
-  and onto Celery + Redis so runs survive a backend restart mid-execution
-  and scale across workers.
-- **RAG knowledge base**: file upload + embeddings + pgvector, consulted by
-  `planner.py` before generating a plan.
-- **Monitoring**: Prometheus metrics from the executor (queue depth, retry
-  rate, node duration) + a Grafana or in-app dashboard.
-- **Scheduled/webhook triggers**: a `triggers` table + APScheduler or Celery
-  beat to kick off runs on a cron or inbound webhook.
-- **CI/CD**: GitHub Actions running `pytest` (backend) and `next build`
-  (frontend) on push, then deploying to Railway/Render and Vercel.
+---
 
-## License
+<div align="center">
 
-MIT — build on it freely.
+**Build autonomous workflows. Execute intelligently. Scale effortlessly.**
+
+⭐ Star the repository if you found it useful!
+
+</div>
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License**.
+````
